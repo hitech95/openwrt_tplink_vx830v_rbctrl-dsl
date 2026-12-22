@@ -47,11 +47,9 @@ CMAKE_OPTIONS+= -DRBCTL_UBUS=ON -DRBCTL_HARNESS=OFF -DBUILD_TESTING=OFF \
 # failure model (the library never panics by construction; see lints).
 CARGO_PKG_CONFIG_VARS+=CARGO_PROFILE_RELEASE_PANIC=abort
 
-# af_packet is shared with the sibling rbctl-dsl feed package. Copy it into
-# the build tree and pin the fields it inherits from the rbctl-dsl workspace
-# so Cargo.lock (--locked) still matches.
-AF_PACKET_SRC:=$(CURDIR)/../rbctl-dsl/crates/af_packet
-AF_PACKET_VERSION:=$(shell sed -n 's/^version = "\(.*\)"/\1/p' "$(CURDIR)/../rbctl-dsl/Cargo.toml" | head -n1)
+# af_packet lives in the feed's libs/ and is shared with rbctl-dsl; vendor
+# it into the build tree since only this package directory is copied.
+AF_PACKET_SRC:=$(CURDIR)/../libs/af_packet
 
 define Build/Prepare
 	mkdir -p "$(PKG_BUILD_DIR)"
@@ -61,12 +59,7 @@ define Build/Prepare
 		. | tar -xf - -C "$(PKG_BUILD_DIR)"
 	mkdir -p "$(PKG_BUILD_DIR)/vendor-local"
 	cp -a "$(AF_PACKET_SRC)" "$(PKG_BUILD_DIR)/vendor-local/af_packet"
-	sed -i \
-		-e 's/^version.workspace = true/version = "$(AF_PACKET_VERSION)"/' \
-		-e 's/^edition.workspace = true/edition = "2021"/' \
-		-e 's/^rust-version.workspace = true/rust-version = "1.80"/' \
-		"$(PKG_BUILD_DIR)/vendor-local/af_packet/Cargo.toml"
-	sed -i 's#"../rbctl-dsl/crates/af_packet"#"vendor-local/af_packet"#' \
+	sed -i 's#"../libs/af_packet"#"vendor-local/af_packet"#' \
 		"$(PKG_BUILD_DIR)/Cargo.toml"
 endef
 
