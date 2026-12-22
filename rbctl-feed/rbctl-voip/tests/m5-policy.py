@@ -47,4 +47,24 @@ with tempfile.TemporaryDirectory() as tmp:
     assert all(f'rbctl_voip_digitmap{i} 2xx' in cfg for i in [0, 1])
     migrated = (d/'voip').read_bytes()
     assert not run('migrate.uc', d) and migrated == (d/'voip').read_bytes()
-print('PASS: skipped lines/accounts, malformed identity, secret redaction, policy migration and conflict precedence')
+    # Audio clocking: baresip 4.9 keys only, validated options, one-time timer -> auto migration.
+    render(valid)
+    cfg = (out/'config').read_text()
+    for key in ('audio_jitter_buffer_type adaptive', 'audio_jitter_buffer_ms 20-120', 'audio_jitter_buffer_size 25',
+                'audio_buffer 20-80', 'audio_buffer_mode adaptive', 'rbctl_voip_playout_clock auto',
+                'rbctl_voip_uplink_buffer_ms 32', 'rbctl_voip_uplink_comp 1', 'rbctl_voip_audio_stats_s 30'):
+        assert key in cfg, key
+    assert 'audio_jitter_buffer_delay' not in cfg and 'audio_txmode' not in cfg
+    render(valid.replace("option playout_clock 'auto'", "option playout_clock 'board'\n\toption jitter_max_ms '300'\n\toption uplink_buffer_ms '60'"))
+    cfg = (out/'config').read_text()
+    assert 'rbctl_voip_playout_clock board' in cfg and 'audio_jitter_buffer_ms 20-300' in cfg and 'rbctl_voip_uplink_buffer_ms 60' in cfg
+    for bad in ("option playout_clock 'sideways'", "option jitter_min_ms '150'\n\toption jitter_max_ms '100'",
+                "option uplink_buffer_ms '500'", "option audio_stats_s '0'", "option uplink_comp '2'"):
+        assert 'invalid' in render(valid.replace("option playout_clock 'auto'", bad), False), bad
+    (d/'voip').write_text(valid.replace("option playout_clock 'auto'", "option playout_clock 'timer'"))
+    assert 'playout_clock timer replaced' in run('migrate.uc', d)
+    text = (d/'voip').read_text()
+    assert "playout_clock 'auto'" in text and "clock_migrated '1'" in text
+    (d/'voip').write_text(text.replace("playout_clock 'auto'", "playout_clock 'timer'"))
+    assert 'replaced' not in run('migrate.uc', d) and "playout_clock 'timer'" in (d/'voip').read_text()
+print('PASS: skipped lines/accounts, malformed identity, secret redaction, policy migration and conflict precedence, audio clocking options')

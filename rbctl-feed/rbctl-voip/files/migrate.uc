@@ -16,4 +16,15 @@ for (let port in ['0','1']) for (let id,l in all) {
 		changed=true;
 	}
 }
+// The old shipped default was an explicit playout_clock 'timer'. Move it to
+// 'auto' (board clock with timer fallback) once; a later explicit choice stays.
+let board=all?.board;
+if (board?.['.type']=='board' && board.clock_migrated==null) {
+	if (board.playout_clock=='timer') {
+		warn('voip: playout_clock timer replaced by auto (board clock, timer fallback); set timer again to keep it\n');
+		if (!cur.set('voip','board','playout_clock','auto')) die('voip: migration set failed\n');
+	}
+	if (!cur.set('voip','board','clock_migrated','1')) die('voip: migration set failed\n');
+	changed=true;
+}
 if (changed && !cur.commit('voip')) die('voip: migration commit failed\n');

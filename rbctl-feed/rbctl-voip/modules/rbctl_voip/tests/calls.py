@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Two real SIP UAs, two synthetic FXS boards, no network outside loopback."""
 import contextlib
+import re
 import os
 from pathlib import Path
 import select
@@ -98,8 +99,8 @@ def run(binary, mods, shim, hangup):
             (d/'config').write_text(f'module_path {d}\nnet_interface 127.0.0.1\nsip_listen 127.0.0.1:{port}\n'
                 f'sip_transports udp\nrbctl_voip_device fixture\nrbctl_voip_line {line}\n'
                 'audio_source rbctl_voip,phone\naudio_player rbctl_voip,phone\naudio_txmode poll\n'
-                f'rbctl_voip_playout_clock {"board" if hangup=="board-clock" else "timer"}\n'
-                'module g711.so\nmodule_app rbctl_voip.so\nmodule_app account.so\n')
+                f'rbctl_voip_playout_clock {"board" if hangup=="board-clock" else "auto" if hangup in ("auto-clock","uplink-soak") else "timer"}\n'
+                'module g711.so\nmodule_app rbctl_voip.so\nmodule_app account.so\n'+(f'rbctl_voip_audio_stats_s {os.environ.get("SOAK_STATS_S","5")}\n' if hangup=="uplink-soak" else ''))
             (d/'accounts').write_text(f'<sip:{user}@127.0.0.1:{b}>;regint=0;audio_codecs=PCMA/8000/1\n')
             with (d/'config').open('a') as cfg:
                 for m in extra: print(f'module {m}.so',file=cfg)
@@ -107,6 +108,8 @@ def run(binary, mods, shim, hangup):
                 if hangup=='policy':
                     print(f'rbctl_voip_cid{line} 0',file=cfg)
                     print(f'rbctl_voip_digitmap{line} 20[2-4]|31xT\nrbctl_voip_inband{line} 1\nrbctl_voip_tx_gain{line} -2\nrbctl_voip_rx_gain{line} 3',file=cfg)
+                # Exact-frame assertions: no single-sample uplink drift correction.
+                if isolation:print('rbctl_voip_uplink_comp 0',file=cfg)
                 if hangup=='shortmap':print(f'rbctl_voip_digitmap{line} 202T|2021\nrbctl_voip_short_digit{line} 1',file=cfg)
                 if hangup=='fax':print(f'rbctl_voip_fax_profile{line} 1\naudio_jitter_buffer_type fixed\naudio_buffer_mode fixed',file=cfg)
                 if hangup in ('timers','regblock','postdisc','longmap'):
@@ -312,6 +315,23 @@ def run(binary, mods, shim, hangup):
             until=time.monotonic()+.06
             wait(lambda: time.monotonic()>=until)
             assert len(x.played)==1 and len(set(x.played[0]))>2
+        elif hangup == 'auto-clock':
+            wait(lambda: 5 in y.ids() and 10 in x.ids())
+            # Silent board: the timer fallback must start the downlink on its own.
+            wait(lambda: bool(x.played), timeout=2)
+            def pump(seconds, mics):
+                before=len(x.played); sent=0; tick=time.monotonic(); end=tick+seconds
+                while time.monotonic()<end:
+                    if mics and time.monotonic()>=tick: x.mic(); sent+=1; tick+=.02
+                    if select.select([x.sock],[],[],.005)[0]: x.receive()
+                return len(x.played)-before, sent
+            # Board audio takes over: one downlink packet per board packet, no extra timer packets.
+            got,sent=pump(.6,True)
+            assert abs(got-sent)<=5, (got,sent)
+            # When the board goes quiet the fallback resumes (about 50 expected in 1 s).
+            got,_=pump(1,False)
+            assert got>=30, got
+            assert any('pacing downlink from the timer' in Path(l.name).read_text() for l in logs[:1])
         else:
             wait(lambda: 5 in y.ids() and any(len(set(p))>2 for p in x.played))
         cid=next(body for cmd,body in y.commands if cmd==4)
@@ -363,6 +383,30 @@ def run(binary, mods, shim, hangup):
             wait(lambda:all(bytes([other.sample])*160 in v.played for v,other in [(x,y),(y,x)]),media=True)
         if hangup=='g722':
             assert all('Set audio decoder: G722' in Path(l.name).read_text() for l in logs)
+        if hangup=='uplink-soak':
+            # Manual bench (not in the default CTest list): board clock offset SOAK_PPM
+            # (default +300) for SOAK_SECONDS (default 90), statistics every SOAK_STATS_S seconds.
+            ppm=float(os.environ.get('SOAK_PPM','300')); secs=float(os.environ.get('SOAK_SECONDS','90'))
+            period=.02/(1+ppm*1e-6); tick=time.monotonic(); tick_y=tick; end=tick+secs
+            while time.monotonic()<end:
+                now=time.monotonic()
+                if now>=tick: x.mic(); tick+=period
+                if now>=tick_y: y.mic(); tick_y+=.02
+                ready,_,_=select.select([x.sock,y.sock],[],[],.002)
+                for v in boards:
+                    if v.sock in ready: v.receive()
+            def stats(line): return {k:float(v) for k,v in re.findall(r'(\w+)=([-0-9.]+)',line.split('uplink:')[1])}
+            lines=[l for l in Path(logs[0].name).read_text().splitlines() if 'uplink:' in l]
+            print('\n'.join(lines[-3:]) or 'no statistics line',flush=True)
+            assert len(lines)>=4, 'run longer or lower SOAK_STATS_S'
+            first,last=stats(lines[len(lines)//2]),stats(lines[-1])
+            assert last['discarded']==0 and last['underruns']<=2, last
+            assert abs(last['wait_ms']-32)<5, last
+            # Steady state: corrections in the second half follow the clock offset.
+            removed,added=last['removed']-first['removed'],last['added']-first['added']
+            if ppm>100: assert removed>10*max(1,added), (removed,added)
+            if ppm<-100: assert added>10*max(1,removed), (removed,added)
+            if abs(ppm)<=100: assert removed+added<=max(10,0.02*(last['frames']-first['frames'])), (removed,added)
         v=x if hangup=='caller' else y
         remote=y if v is x else x
         v.event(17,v.line)

@@ -319,6 +319,11 @@ bool phone_detect_fax(unsigned slot)
 	return lines[slot].fax_profile && lines[slot].connected && !lines[slot].fax_active;
 }
 
+bool phone_fax_active(unsigned slot)
+{
+	return lines[slot].fax_active;
+}
+
 uint64_t phone_rx_buffer_ms(unsigned slot)
 {
 	struct call *c=lines[slot].call;
