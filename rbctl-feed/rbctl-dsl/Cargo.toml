@@ -13,7 +13,6 @@
 resolver = "2"
 members = [
     "crates/rbctl_proto",
-    "crates/af_packet",
     "crates/tinyln_rs_sys",
     "crates/tinyln_rs",
     "crates/rbctl_dsl",
@@ -36,7 +35,7 @@ ubus = { package = "ubus-zero", git = "https://github.com/pawelchcki/ubus-zero",
 prost = { version = "0.13", features = ["derive"] }
 # Workspace-internal crates.
 rbctl_proto = { path = "crates/rbctl_proto" }
-af_packet = { path = "crates/af_packet" }
+af_packet = { path = "../libs/af_packet" }
 
 [profile.release]
 opt-level = "z"

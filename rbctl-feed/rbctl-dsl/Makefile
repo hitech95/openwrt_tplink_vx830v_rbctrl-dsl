@@ -56,12 +56,20 @@ export BINDGEN_EXTRA_CLANG_ARGS:=--target=$(RUSTC_TARGET_ARCH) -isystem $(TOOLCH
 # The copy carries no .git, so also bake the source repo's git describe into
 # rbctl_git_sha — build.rs reads it to embed the sha in the version banner
 # (git rev-parse inside the SDK copy would always fail -> "unknown").
+# af_packet lives in the feed's libs/ and is shared with rbctl-voip; vendor
+# it into the build tree since only this package directory is copied.
+AF_PACKET_SRC:=$(CURDIR)/../libs/af_packet
+
 define Build/Prepare
 	mkdir -p "$(PKG_BUILD_DIR)"
 	tar -cf - -C "$(CURDIR)" \
 		--exclude=target --exclude=.git --exclude='*.swp' \
 		--exclude=files \
 		. | tar -xf - -C "$(PKG_BUILD_DIR)"
+	mkdir -p "$(PKG_BUILD_DIR)/vendor-local"
+	cp -a "$(AF_PACKET_SRC)" "$(PKG_BUILD_DIR)/vendor-local/af_packet"
+	sed -i 's#"../libs/af_packet"#"vendor-local/af_packet"#' \
+		"$(PKG_BUILD_DIR)/Cargo.toml"
 	git -C "$(CURDIR)" describe --always --dirty=-dirty > "$(PKG_BUILD_DIR)/rbctl_git_sha" \
 		|| echo unknown > "$(PKG_BUILD_DIR)/rbctl_git_sha"
 endef
