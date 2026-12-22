@@ -6,10 +6,19 @@
 #include <rem.h>
 #include <baresip.h>
 #include "phone.h"
+#include "ratecomp.h"
 
 /* Single event-loop audio device. Baresip owns network RTP and its jitter
- * buffer. Board packets use an independent clock, sequence and SSRC. */
-enum { NSAMP = 160, PERIOD_MS = 20 };
+ * buffer. Board packets use an independent clock, sequence and SSRC.
+ *
+ * Clock domains (see docs/voip/audio-clocking.md): the far end, the router and
+ * the board's PCM clock. Downlink packets to the board are paced by the
+ * board's own uplink packets, so the board's jitter buffer sees one clock.
+ * Uplink frames pass a small rate adapter (ratecomp.c): a router-clock timer
+ * hands baresip one frame per 20 ms, so baresip's transmit FIFO, which it
+ * drains on the router clock without any adaptive mode, sees a steady source. */
+enum { NSAMP = 160, PERIOD_MS = 20, FALLBACK_MS = 100 };
+enum clock_mode { CLOCK_TIMER, CLOCK_BOARD, CLOCK_AUTO };
 struct ausrc_st { ausrc_read_h *read; void *arg; };
 struct auplay_st { auplay_write_h *write; void *arg; };
 static struct ausrc *src_driver;
@@ -17,20 +26,24 @@ static struct auplay *play_driver;
 struct leg {
 	struct ausrc_st *src;
 	struct auplay_st *play;
-	struct tmr timer;
+	struct tmr timer, up_timer;
 	unsigned slot;
 	unsigned beep_left;
 	unsigned ced_frames;
 	enum local_signal signal;
 	unsigned signal_pos, digit_pos;
 	char digit;
-	bool enabled, ringing, have_clock_packet;
+	bool enabled, ringing, have_clock_packet, fallback;
 	uint32_t clock_ssrc, timestamp, ssrc, ring_samples;
 	uint16_t seq, clock_seq;
 	uint64_t due_ms, max_late_ms, missed, emitted;
+	uint64_t last_board_ms, fallbacks, up_frames, up_due, stat_ms;
+	struct ratecomp up;
 };
 static struct leg legs[PHONE_LINES];
-static bool board_clock;
+static enum clock_mode clock_mode = CLOCK_AUTO;
+static bool uplink_comp = true;
+static unsigned uplink_ms = 32, stats_s = 30;
 static unsigned legacy_line;
 
 static struct leg *device(const char *dev)
@@ -59,6 +72,7 @@ static int source_alloc(struct ausrc_st **st, const struct ausrc *as, struct aus
 	if (prm->srate!=8000 || prm->ch!=1 || prm->fmt!=AUFMT_S16LE || prm->ptime!=20) return ENOTSUP;
 	struct ausrc_st *src=mem_zalloc(sizeof(*src),source_free);
 	if (!src) return ENOMEM;
+	tmr_cancel(&l->up_timer); ratecomp_reset(&l->up);
 	src->read=read; src->arg=arg; *st=l->src=src; return 0;
 }
 static int player_alloc(struct auplay_st **st, const struct auplay *ap, struct auplay_prm *prm,
@@ -127,11 +141,40 @@ static void pull_and_send(struct leg *l)
 	l->timestamp+=NSAMP;
 	int err=phone_play_packet(l->slot,packet,sizeof(packet));
 	if (!err) ++l->emitted;
-	if (!err && l->emitted%1500==0)
-		info("rbctl_voip: slot %u packets=%llu rx_buffer_ms=%llu missed=%llu max_late_ms=%llu\n",
+	if (!err && tmr_jiffies()-l->stat_ms >= stats_s*1000ull) {
+		l->stat_ms=tmr_jiffies();
+		info("rbctl_voip: slot %u packets=%llu rx_buffer_ms=%llu missed=%llu max_late_ms=%llu "
+		     "fallbacks=%llu uplink: frames=%llu wait_ms=%.1f rate_ppm=%.0f removed=%llu added=%llu "
+		     "padded=%llu discarded=%llu underruns=%llu restarts=%llu\n",
 		     l->slot,(unsigned long long)l->emitted,(unsigned long long)phone_rx_buffer_ms(l->slot),
-		     (unsigned long long)l->missed,(unsigned long long)l->max_late_ms);
+		     (unsigned long long)l->missed,(unsigned long long)l->max_late_ms,
+		     (unsigned long long)l->fallbacks,(unsigned long long)l->up_frames,
+		     l->up.smooth/8.0,l->up.rate*125.0,(unsigned long long)l->up.removed,
+		     (unsigned long long)l->up.added,(unsigned long long)l->up.padded,(unsigned long long)l->up.discarded,
+		     (unsigned long long)l->up.underruns,(unsigned long long)l->up.reprimes);
+	}
 	if (err) { warning("rbctl_voip: board audio send failed (%m)\n",err); phone_line_lost(l->slot); }
+}
+
+/* Router-clock tick of the uplink adapter: one frame per 20 ms into baresip. */
+static void uplink_tick(void *arg)
+{
+	struct leg *l=arg;
+	int16_t pcm[NSAMP];
+	uint64_t now=tmr_jiffies();
+	for (unsigned n=0; n<3 && l->up_due<=now; ++n) {	/* catch up after a late callback */
+		int k=ratecomp_pop(&l->up,tmr_jiffies_usec(),pcm);
+		l->up_due+=PERIOD_MS;
+		if (k<0) return;				/* board stalled: wait for the next frame */
+		if (k && l->enabled && l->src) {
+			struct auframe af;
+			auframe_init(&af,AUFMT_S16LE,pcm,NSAMP,8000,1);
+			af.timestamp=tmr_jiffies_usec();
+			l->src->read(&af,l->src->arg);
+		}
+	}
+	if (l->up_due<=now) l->up_due=now+1;
+	tmr_start(&l->up_timer,l->up_due-now,uplink_tick,l);
 }
 
 static void pump(void *arg)
@@ -146,6 +189,20 @@ static void pump(void *arg)
 	l->timestamp += (uint32_t)(skipped * NSAMP);
 	l->due_ms += (skipped + 1) * PERIOD_MS;
 	tmr_start(&l->timer,l->due_ms-now,pump,l);
+	if (clock_mode == CLOCK_AUTO) {
+		/* The timer is only a safety net: board packets normally drive the
+		 * downlink. Use it while the board is silent, for example before
+		 * it has started its uplink, then hand back. */
+		bool starved = now - l->last_board_ms > FALLBACK_MS;
+		if (!starved) {
+			if (l->fallback) { l->fallback = false; info("rbctl_voip: slot %u board clock resumed\n",l->slot); }
+			return;
+		}
+		if (!l->fallback) {
+			l->fallback = true;
+			if (!l->fallbacks++) info("rbctl_voip: slot %u no board audio for %u ms, pacing downlink from the timer\n",l->slot,FALLBACK_MS);
+		}
+	}
 	pull_and_send(l);
 }
 
@@ -154,16 +211,19 @@ void phone_audio_mode(unsigned slot, bool active, bool ringback)
 	struct leg *l=&legs[slot];
 	if (active && !l->enabled) {
 		l->seq=rand_u16(); l->timestamp=rand_u32(); l->ssrc=rand_u32(); l->ring_samples=0;
-		l->due_ms = tmr_jiffies() + PERIOD_MS;
+		l->due_ms = tmr_jiffies() + PERIOD_MS; l->stat_ms = tmr_jiffies();
 		l->max_late_ms = l->missed = l->emitted = 0;
-		l->have_clock_packet = false;
-		if (!board_clock) tmr_start(&l->timer,PERIOD_MS,pump,l);
+		l->have_clock_packet = false; l->fallback = false;
+		l->fallbacks = l->up_frames = 0;
+		l->last_board_ms = tmr_jiffies();
+		tmr_cancel(&l->up_timer); ratecomp_reset(&l->up);
+		if (clock_mode != CLOCK_BOARD) tmr_start(&l->timer,PERIOD_MS,pump,l);
 	}
 	if (!active) {
 		l->ced_frames=0;
 		l->signal=SIGNAL_NONE; l->digit=0;
 		l->beep_left=0;
-		tmr_cancel(&l->timer);
+		tmr_cancel(&l->timer); tmr_cancel(&l->up_timer); ratecomp_reset(&l->up);
 		if (l->enabled) info("rbctl_voip: slot %u playout packets=%llu missed=%llu max_late_ms=%llu\n",
 			slot,(unsigned long long)l->emitted,(unsigned long long)l->missed,(unsigned long long)l->max_late_ms);
 	}
@@ -185,7 +245,8 @@ void phone_audio_rx(const rbctl_voip_media *m)
 	if (off>end) return;
 	if (p[0]&32) { unsigned pad=p[end-1]; if (!pad || pad>end-off) return; end-=pad; }
 	if (end-off!=NSAMP) return;
-	if (board_clock) {
+	l->last_board_ms = tmr_jiffies();
+	if (clock_mode != CLOCK_TIMER) {
 		uint16_t s = ((uint16_t)p[2] << 8) | p[3];
 		uint32_t id;
 		memcpy(&id, p+8, sizeof(id));
@@ -225,6 +286,18 @@ void phone_audio_rx(const rbctl_voip_media *m)
 		/* Bound a missing release edge; do not leak a stuck key into the call. */
 		if (l->digit_pos>=5*8000) l->digit=0;
 	}
+	++l->up_frames;
+	if (uplink_comp && !phone_fax_active(l->slot)) {
+		/* Absorb board/router clock drift: queue, then pace out on the router clock. */
+		if (ratecomp_push(&l->up,tmr_jiffies_usec(),pcm)) {
+			l->up_due=tmr_jiffies()+l->up.wait_ms;
+			tmr_start(&l->up_timer,l->up.wait_ms,uplink_tick,l);
+		}
+		return;
+	}
+	if (l->up.running) {	/* bypass starts (fax): drop what the adapter still holds */
+		tmr_cancel(&l->up_timer); ratecomp_reset(&l->up);
+	}
 	auframe_init(&af,AUFMT_S16LE,pcm,NSAMP,8000,1);
 	af.timestamp=tmr_jiffies_usec();
 	l->src->read(&af,l->src->arg);
@@ -234,11 +307,24 @@ int phone_audio_init(unsigned default_line)
 {
 	legacy_line=default_line;
 	for (unsigned i=0;i<PHONE_LINES;++i) { legs[i].slot=i; tmr_init(&legs[i].timer); }
-	char clock[16] = "timer";
+	char clock[16] = "auto";
 	int err = conf_get_str(conf_cur(), "rbctl_voip_playout_clock", clock, sizeof(clock));
 	if (err && err != ENOENT) return err;
-	board_clock = !strcmp(clock, "board");
-	if (!board_clock && strcmp(clock, "timer")) return EINVAL;
+	if (!strcmp(clock, "auto")) clock_mode = CLOCK_AUTO;
+	else if (!strcmp(clock, "board")) clock_mode = CLOCK_BOARD;
+	else if (!strcmp(clock, "timer")) clock_mode = CLOCK_TIMER;
+	else return EINVAL;
+	uint32_t v;
+	err = conf_get_u32(conf_cur(), "rbctl_voip_uplink_buffer_ms", &v);
+	if (err && err != ENOENT) return err;
+	if (!err) { if (v < 16 || v > 100) return EINVAL; uplink_ms = v; }
+	err = conf_get_u32(conf_cur(), "rbctl_voip_uplink_comp", &v);
+	if (err && err != ENOENT) return err;
+	if (!err) { if (v > 1) return EINVAL; uplink_comp = v; }
+	err = conf_get_u32(conf_cur(), "rbctl_voip_audio_stats_s", &v);
+	if (err && err != ENOENT) return err;
+	if (!err) { if (v < 1 || v > 3600) return EINVAL; stats_s = v; }
+	for (unsigned i=0;i<PHONE_LINES;++i) { tmr_init(&legs[i].up_timer); ratecomp_init(&legs[i].up,uplink_ms); }
 	err=ausrc_register(&src_driver,baresip_ausrcl(),"rbctl_voip",source_alloc);
 	return err ? err : auplay_register(&play_driver,baresip_auplayl(),"rbctl_voip",player_alloc);
 }

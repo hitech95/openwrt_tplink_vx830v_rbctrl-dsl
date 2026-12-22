@@ -91,9 +91,13 @@ rbctl_voip_line 1
 rbctl_voip_locale 10
 audio_source rbctl_voip,phone
 audio_player rbctl_voip,phone
-audio_txmode poll
-# Tested on the wired LAN (RTP packets, 20 ms each); retune for other networks.
-audio_jitter_buffer_delay 2-8
+# baresip 4.9 keys. The 3.16 keys audio_jitter_buffer_delay and audio_txmode are
+# ignored by 4.9 and must not be used. Wired LAN starting point; retune for other networks.
+audio_jitter_buffer_type adaptive
+audio_jitter_buffer_ms 20-120
+audio_jitter_buffer_size 25
+audio_buffer 20-80
+audio_buffer_mode adaptive
 module g711.so
 module_app rbctl_voip.so
 module_app account.so
@@ -111,10 +115,34 @@ answer. Run one board owner only. Wait for board ready **and** registration.
 3. For T3.5 separately check Asterisk's digit log in RFC 4733 and SIP INFO modes.
 
 `call.c` maps hooks and digits to the SIP dialog; `audio.c` bridges PCMA/PT 8
-on a single slot. For the T4.20 clock comparison set `rbctl_voip_playout_clock board`:
-one valid, new board PCMA packet triggers one downlink packet, including
-ringback before a SIP source exists. No board PCMA means no playout ticks in
-this experimental mode. The default `timer` retains the measured M3 cadence.
+on a single slot.
+
+### Audio clocking
+
+The background and measurements are in
+[docs/voip/audio-clocking.md](../../../../docs/voip/audio-clocking.md). Three clocks meet: the far end,
+the router and the board's PCM clock.
+
+| Key | Values and default | Meaning |
+|---|---|---|
+| `rbctl_voip_playout_clock` | `auto` (default), `board`, `timer` | **Downlink pacing.** `auto` and `board`: one valid new board PCMA packet triggers one downlink packet (including ringback before a SIP source exists), so the board's jitter buffer sees a single clock. `auto` also starts a 20 ms timer whenever no board audio has arrived for 100 ms (for example before the board starts its uplink) and hands back when board packets resume. `board` never uses a timer: no board PCMA means no playout ticks. `timer` is the legacy router-clock cadence, kept for diagnostics. |
+| `rbctl_voip_uplink_comp` | `1` (default), `0` | **Uplink drift adapter.** Board frames wait in a small FIFO that a router-clock timer drains, one frame per 20 ms, into baresip. A slow controller keeps the FIFO's mean wait at the target by adding or removing single samples (neighbours averaged). Needed because baresip 4.9 drains its transmit FIFO on the router clock, has no adaptive mode there, and drops or skips data when written in bursts. Bypassed (and the queue dropped) while fax pass-through is active. `0` delivers frames unchanged; use it when a test needs exact frames. |
+| `rbctl_voip_uplink_buffer_ms` | 16–100, default 32 | Mean time a board frame waits in the adapter. It is the delay this stage adds to the uplink and must exceed the arrival jitter peak (a frame that misses its tick is stretched or skipped). 32 ms leaves about 25 ms margin on a wired LAN. |
+
+Receive-side buffering uses baresip's own keys (see the example above):
+`audio_jitter_buffer_type`/`_ms`/`_size` for the RTP jitter buffer, and
+`audio_buffer`/`audio_buffer_mode` for the audio buffer in front of the board.
+The managed service renders these from the UCI `board` options `jitter_min_ms`
+(default 20), `jitter_max_ms` (120), `uplink_buffer_ms` (32), `uplink_comp` (1), `audio_stats_s` (30) and `playout_clock`.
+Every 30 s (1500 packets) the module logs per slot: packets sent, RX jitter-buffer
+depth, missed ticks, timer fallbacks, and for the uplink the smoothed FIFO fill,
+estimated board/router rate error in ppm, samples removed, added and padded,
+discarded frames, underruns and restarts after a board stall. Set `rbctl_voip_audio_stats_s` (1–3600) for a different interval.
+
+The unit test `ratecomp_drift` simulates the adapter against a skewed board clock. A manual soak runs the
+real module against the harness board at a chosen clock offset:
+`SOAK_PPM=300 SOAK_SECONDS=100 SOAK_STATS_S=10 python3 tests/calls.py <baresip> <module dir> <rbctl_voip.so> uplink-soak`
+(not part of CTest).
 The old `vx830v,phone` test configs must use `rbctl_voip,phone` as above.
 
 ## M4 bench controls

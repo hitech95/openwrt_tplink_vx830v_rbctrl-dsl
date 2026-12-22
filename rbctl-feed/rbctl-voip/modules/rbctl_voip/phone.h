@@ -22,6 +22,7 @@ void phone_local_signal(unsigned slot, enum local_signal signal);
 void phone_digit(unsigned slot, char digit);
 void phone_fax(unsigned slot, bool active);
 bool phone_detect_fax(unsigned slot);
+bool phone_fax_active(unsigned slot);
 uint64_t phone_rx_buffer_ms(unsigned slot);
 void phone_audio_rx(const rbctl_voip_media *media);
 #endif

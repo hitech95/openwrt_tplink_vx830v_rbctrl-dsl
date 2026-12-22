@@ -30,12 +30,22 @@ let name=uc(text(b,'locale','IT',/^[a-zA-Z]+$/));
 if (!(name in profiles)) bad('board.locale (use a supported country code or ETSI)');
 let iface=`${dev}.${vid}`, locale=profiles[name];
 if (length(iface)>15) bad('device');
-let clk=choice(b,'playout_clock','timer',['timer','board']);
+let clk=choice(b,'playout_clock','auto',['auto','board','timer']);
+// RX path (far end -> board): baresip 4.9 jitter buffer plus audio buffer, both
+// adaptive. The jitter minimum is the delay added on a clean LAN; raise the
+// maximum for Internet trunks. TX path (board -> far end): the module's drift
+// adapter delays board audio by uplink_buffer_ms on average (it must exceed the
+// arrival jitter) and hands baresip one frame per 20 ms on the router clock.
+let jmin=num(b,'jitter_min_ms',20,0,200), jmax=num(b,'jitter_max_ms',120,20,500);
+if (jmin>jmax) bad('jitter_min_ms');
+let upms=num(b,'uplink_buffer_ms',32,16,100), upcomp=num(b,'uplink_comp',1,0,1), statss=num(b,'audio_stats_s',30,1,3600);
 choice(b,'board_codec','pcma',['pcma']); num(b,'ptime',20,20,20);
 choice(b,'log_level','info',['info']);
 let module_path=lite ? '/usr/lib/rbctl-voip-lite/modules' : '/usr/lib/baresip/modules';
-let base=`module_path ${module_path}\nrbctl_voip_managed 1\nrbctl_voip_device ${iface}\nrbctl_voip_locale ${locale}\nrbctl_voip_playout_clock ${clk}\n` +
-	'audio_source rbctl_voip,phone\naudio_player rbctl_voip,phone\naudio_txmode poll\naudio_jitter_buffer_delay 2-8\nausrc_srate 8000\nauplay_srate 8000\n' +
+let base=`module_path ${module_path}\nrbctl_voip_managed 1\nrbctl_voip_device ${iface}\nrbctl_voip_locale ${locale}\nrbctl_voip_playout_clock ${clk}\nrbctl_voip_uplink_buffer_ms ${upms}\nrbctl_voip_uplink_comp ${upcomp}\nrbctl_voip_audio_stats_s ${statss}\n` +
+	'audio_source rbctl_voip,phone\naudio_player rbctl_voip,phone\n' +
+	`audio_jitter_buffer_type adaptive\naudio_jitter_buffer_ms ${jmin}-${jmax}\naudio_jitter_buffer_size 25\naudio_buffer 20-80\naudio_buffer_mode adaptive\n` +
+	'ausrc_srate 8000\nauplay_srate 8000\n' +
 	'module g711.so\n'+(lite ? '' : 'module g722.so\nmodule auresamp.so\nmodule srtp.so\n')+'module_app mwi.so\nmodule_app rbctl_voip.so\n';
 let zone=text(b,'firewall_zone','',/^[a-zA-Z0-9_]*$/);
 let vlan=num(b,'manage_vlan',1,0,1);
