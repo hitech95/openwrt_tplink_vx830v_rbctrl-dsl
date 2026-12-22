@@ -70,7 +70,7 @@ define Package/rbctl-dsl
   SECTION:=net
   CATEGORY:=Network
   TITLE:=EcoNet xDSL board configuration daemon
-  DEPENDS:=$(RUST_ARCH_DEPENDS) +libuci +libnl-tiny
+  DEPENDS:=$(RUST_PKG_DEPENDS) +libuci +libnl-tiny
   # No +libubus here: ubus-zero is pure Rust and links no shared library.
 endef
 
