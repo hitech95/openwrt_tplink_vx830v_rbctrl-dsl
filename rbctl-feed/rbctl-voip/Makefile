@@ -97,7 +97,7 @@ define Package/rbctl-voicectl
   CATEGORY:=Network
   SUBMENU:=Telephony
   TITLE:=VX830v voice board bring-up and diagnostic tool
-  DEPENDS:=$(RUST_ARCH_DEPENDS) +libgcc
+  DEPENDS:=$(RUST_PKG_DEPENDS) +libgcc
 endef
 
 define Package/rbctl-voicectl/description
@@ -135,7 +135,7 @@ define Package/baresip-mod-rbctl-voip
   CATEGORY:=Network
   SUBMENU:=Telephony
   TITLE:=Baresip extension for the VX830v analog voice board
-  DEPENDS:=$(RUST_ARCH_DEPENDS) +libgcc +baresip +libre +libubus +libubox
+  DEPENDS:=$(RUST_PKG_DEPENDS) +libgcc +baresip +libre +libubus +libubox
 endef
 
 define Package/baresip-mod-rbctl-voip/install
@@ -192,7 +192,7 @@ define Package/rbctl-voip-service-lite
   CATEGORY:=Network
   SUBMENU:=Telephony
   TITLE:=Managed VX830v G.711 voice service (plain RTP)
-  DEPENDS:=$(RUST_ARCH_DEPENDS) +baresip-rbctl-mbedtls +rbctl-voip-led +libubox +libubus +libgcc +ubus +uci +ucode +ucode-mod-uci +ucode-mod-fs
+  DEPENDS:=$(RUST_PKG_DEPENDS) +baresip-rbctl-mbedtls +rbctl-voip-led +libubox +libubus +libgcc +ubus +uci +ucode +ucode-mod-uci +ucode-mod-fs
   CONFLICTS:=rbctl-voip
   EXTRA_DEPENDS:=$(if $(CONFIG_USE_APK),!rbctl-voip (>=0))
 endef
