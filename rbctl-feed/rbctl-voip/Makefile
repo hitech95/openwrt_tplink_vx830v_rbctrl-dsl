@@ -143,7 +143,8 @@ define Package/rbctl-voip
   SUBMENU:=Telephony
   TITLE:=Two-line voice service for the VX830v stock voice board
   DEPENDS:=+baresip-mod-rbctl-voip +rbctl-voip-led +ubus +uci +ucode +ucode-mod-uci +ucode-mod-fs +ca-bundle +baresip-mod-g711 +baresip-mod-g722 +baresip-mod-auresamp +baresip-mod-mwi +baresip-mod-srtp
-  CONFLICTS:=rbctl-voip-lite rbctl-voip-service-lite
+  # The lite service declares the Kconfig conflict; declaring both directions
+  # creates a recursive dependency. Keep the APK conflict in both packages.
   EXTRA_DEPENDS:=$(if $(CONFIG_USE_APK),!rbctl-voip-service-lite (>=0))
 endef
 
