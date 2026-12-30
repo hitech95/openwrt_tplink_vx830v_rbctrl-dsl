@@ -42,14 +42,14 @@ printf 'mt7510ptm 12345 0 - Live 0x00000000\n' > /proc/modules
 printf 'CurrentProfiles: 17a\n' > /proc/tc3162/vdsl_interface_config
 
 # ── the wire: veth + stacked VLANs (board binds the literal eth0.1.500) ──
-ip link add board0 type veth peer name lan0
+ip link add board0 type veth peer name remote
 ip link set board0 name eth0
 ip link set eth0 address 00:aa:bb:01:23:48
 ip link add link eth0 name eth0.1   type vlan id 1
 ip link add link eth0.1 name eth0.1.500 type vlan id 500
-ip link add link lan0 name lan0.1   type vlan id 1
-ip link add link lan0.1 name lan0.1.500 type vlan id 500
-for i in eth0 eth0.1 eth0.1.500 lan0 lan0.1 lan0.1.500; do ip link set "$i" up; done
+ip link add link remote name remote.1   type vlan id 1
+ip link add link remote.1 name remote.1.500 type vlan id 500
+for i in eth0 eth0.1 eth0.1.500 remote remote.1 remote.1.500; do ip link set "$i" up; done
 
 # Dummy PTM interface: the board's vdsl_linkAdd gates the smuxctl/vconfig
 # materialization on if_nametoindex("nas8") != 0 (on real hw the mt7510ptm

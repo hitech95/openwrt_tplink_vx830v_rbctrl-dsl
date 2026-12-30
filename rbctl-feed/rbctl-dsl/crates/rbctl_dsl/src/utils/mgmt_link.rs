@@ -10,9 +10,9 @@ use std::ffi::CString;
 /// All fields are read from sysfs / ioctls — no side effects.
 #[derive(Debug, Clone)]
 pub struct MgmtLinkStatus {
-    /// The VLAN sub-interface the daemon communicates over (e.g. "lan0.500").
+    /// The VLAN sub-interface the daemon communicates over (e.g. "remote.500").
     pub iface: String,
-    /// The parent physical interface, if the name contains '.' (e.g. "lan0").
+    /// The parent physical interface, if the name contains '.' (e.g. "remote").
     pub parent: Option<String>,
     /// Whether the interface name resolves to an index (if_nametoindex).
     pub exists: bool,
@@ -74,7 +74,7 @@ impl MgmtLinkStatus {
     }
 }
 
-/// Extract parent name: `"lan0.500"` → `Some("lan0")`, `"eth0"` → `None`.
+/// Extract parent name: `"remote.500"` → `Some("remote")`, `"eth0"` → `None`.
 pub fn parent_of(iface: &str) -> Option<&str> {
     iface.rsplit_once('.').map(|(p, _)| p)
 }
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn parent_of_vlan() {
-        assert_eq!(parent_of("lan0.500"), Some("lan0"));
+        assert_eq!(parent_of("remote.500"), Some("remote"));
         assert_eq!(parent_of("eth0.1.500"), Some("eth0.1"));
     }
 
@@ -136,15 +136,15 @@ mod tests {
     #[test]
     fn diagnostic_parent_down() {
         let s = MgmtLinkStatus {
-            iface: "lan0.500".into(),
-            parent: Some("lan0".into()),
+            iface: "remote.500".into(),
+            parent: Some("remote".into()),
             exists: true,
             operstate: Some("down".into()),
             carrier: false,
             parent_carrier: Some(false),
         };
         let msg = s.diagnostic();
-        assert!(msg.contains("no carrier on parent 'lan0'"));
+        assert!(msg.contains("no carrier on parent 'remote'"));
         assert!(!s.is_ready());
         assert!(s.parent_down());
     }
@@ -152,15 +152,15 @@ mod tests {
     #[test]
     fn diagnostic_no_carrier_parent_ok() {
         let s = MgmtLinkStatus {
-            iface: "lan0.500".into(),
-            parent: Some("lan0".into()),
+            iface: "remote.500".into(),
+            parent: Some("remote".into()),
             exists: true,
             operstate: Some("down".into()),
             carrier: false,
             parent_carrier: Some(true),
         };
         let msg = s.diagnostic();
-        assert!(msg.contains("no carrier on 'lan0.500'"));
+        assert!(msg.contains("no carrier on 'remote.500'"));
         assert!(msg.contains("parent ok"));
         assert!(!s.is_ready());
     }
@@ -168,8 +168,8 @@ mod tests {
     #[test]
     fn diagnostic_ready() {
         let s = MgmtLinkStatus {
-            iface: "lan0.500".into(),
-            parent: Some("lan0".into()),
+            iface: "remote.500".into(),
+            parent: Some("remote".into()),
             exists: true,
             operstate: Some("up".into()),
             carrier: true,

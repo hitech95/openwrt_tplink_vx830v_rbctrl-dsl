@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn untrained_line_reports_null_mod_annex() {
         let state = state_with_line(LineState::Silent);
-        let snap = build_snapshot(&state, "lan0.500", false);
+        let snap = build_snapshot(&state, "remote.500", false);
         assert_eq!(snap.state, LineState::Silent);
         assert!(!snap.up);
         assert_eq!(snap.modulation, None);
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn training_line_reports_null_mod_annex() {
         let state = state_with_line(LineState::FullInit);
-        let snap = build_snapshot(&state, "lan0.500", false);
+        let snap = build_snapshot(&state, "remote.500", false);
         assert_eq!(snap.state, LineState::FullInit);
         assert!(!snap.up);
         assert_eq!(snap.modulation, None);
@@ -130,7 +130,7 @@ mod tests {
         st.uptime_secs = 42;
         st.line_obj.as_mut().unwrap().modulation_code = 6; // VDSL2
         drop(st);
-        let snap = build_snapshot(&state, "lan0.500", false);
+        let snap = build_snapshot(&state, "remote.500", false);
         assert_eq!(snap.state, LineState::ShowtimeTcSync);
         assert!(snap.up);
         assert_eq!(snap.modulation, Some(Modulation::Vdsl2));

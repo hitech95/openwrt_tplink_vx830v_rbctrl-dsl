@@ -5,7 +5,7 @@ Full harness documentation: docs/e2e.md
 
 Board  = the real MIPS remote_board binary under qemu-mips (strace-wrapped for capture)
 Daemon = the real aarch64 rbctl-dsl under qemu-aarch64
-Wire   = veth pair eth0.1.500 (board) <-> lan0.1.500 (daemon)
+Wire   = veth pair eth0.1.500 (board) <-> remote.1.500 (daemon)
 Driver = this script: spawns/stops the peers, injects line state via fake
          /proc/tc3162, and asserts on wire captures + board traces + logs.
 
@@ -158,14 +158,14 @@ def start_daemon(tag, extra=()):
     out = open(path(f"daemon_{tag}.log"), "w")
     return subprocess.Popen(
         ["qemu-aarch64", "-L", AROOT, f"{AROOT}/usr/sbin/rbctl-dsl",
-         "daemon", "-i", "lan0.1.500", *extra],
+         "daemon", "-i", "remote.1.500", *extra],
         stdout=out, stderr=subprocess.STDOUT, env=env)
 
 
 def start_sniffers():
     env = dict(os.environ)
     procs = []
-    for iface, tag in (("eth0.1.500", "b_"), ("lan0.1.500", "h_")):
+    for iface, tag in (("eth0.1.500", "b_"), ("remote.1.500", "h_")):
         procs.append(subprocess.Popen(
             ["python3", os.path.join(os.path.dirname(os.path.abspath(__file__)), "sniffer.py"),
              iface, path("wire.log"), tag], env=env))
@@ -501,7 +501,7 @@ def e8_fixture_replay(board):
     wait_file_contains("board_tcci.log", "wan adsl open", 20)
     n_tcci = open(path("board_tcci.log")).read()
 
-    c = proto.RawClient("lan0.1.500", HOST_MAC)
+    c = proto.RawClient("remote.1.500", HOST_MAC)
     # op1 with the echo byte: board decodes mod=1 (gdmt), annex=6 (j)
     ack = c.request(1, OP1_ECHO_FIXTURE)
     assert ack == b"\x00\x00\x00\x00", f"board accepted? ack={ack.hex()}"
@@ -529,7 +529,7 @@ def e9_bad_config():
     out = open(path("daemon_e9.log"), "w")
     p = subprocess.Popen(
         ["qemu-aarch64", "-L", AROOT, f"{AROOT}/usr/sbin/rbctl-dsl",
-         "daemon", "-i", "lan0.1.500",
+         "daemon", "-i", "remote.1.500",
          "--line-mode", "adsl", "--xfer-mode", "ptm"],
         stdout=out, stderr=subprocess.STDOUT)
     code = p.wait(timeout=30)
@@ -554,7 +554,7 @@ def _run_daemon_uci(network_cfg, tag, extra=()):
         out = open(path(f"daemon_{tag}.log"), "w")
         p = subprocess.Popen(
             ["qemu-aarch64", "-L", AROOT, f"{AROOT}/usr/sbin/rbctl-dsl",
-             "daemon", "-i", "lan0.1.500", *extra],
+             "daemon", "-i", "remote.1.500", *extra],
             stdout=out, stderr=subprocess.STDOUT)
         try:
             code = p.wait(timeout=30)
@@ -565,7 +565,7 @@ def _run_daemon_uci(network_cfg, tag, extra=()):
             # remove them so later scenarios aren't polluted (the board
             # vid-dedup would reject same-vid links and skew assertions).
             try:
-                c = proto.RawClient("lan0.1.500", HOST_MAC)
+                c = proto.RawClient("remote.1.500", HOST_MAC)
                 for i in range(8):
                     c.request(16, (2000 + i).to_bytes(2, "big") + b"\x03")
             except Exception as e:
@@ -654,7 +654,7 @@ def ex_op15_materialization():
     set_line_state("down")
     time.sleep(3)   # board's status thread observes the drop
 
-    c = proto.RawClient("lan0.1.500", HOST_MAC)
+    c = proto.RawClient("remote.1.500", HOST_MAC)
     # self-contained start: clear ALL data-link slots (earlier scenarios
     # may have left nodes; the board's vid-dedup would reject same-vid
     # links and silently skew the assertions below)
@@ -836,7 +836,7 @@ def ea_auto_swap():
         # cleanup: the swapped ATM node stays queued on the board (its
         # materialization needs real nas* ifaces) — clear all slots so
         # later runs start clean (op16 PTM + op6 ATM per vlan).
-        c = proto.RawClient("lan0.1.500", HOST_MAC)
+        c = proto.RawClient("remote.1.500", HOST_MAC)
         for i in range(8):
             v = (2000 + i).to_bytes(2, "big") + b"\x03"
             c.request(16, v)

@@ -42,7 +42,7 @@ Common options for `daemon` / `selftest` / `sniff`:
 
 | Option | Description |
 |--------|-------------|
-| `-i, --config-iface <iface>` | Management VLAN interface (default: `lan0.500`) |
+| `-i, --config-iface <iface>` | Management interface toward the board (required, e.g. `remote.500` on the VX830v) |
 
 `daemon` additionally accepts `--notify <path>`, `--syslog`, and UCI overrides
 (`--annex`, `--line-mode`, `--tone`, `--xfer-mode`, `--vpi`, `--vci`,
@@ -83,7 +83,7 @@ Brings up the interface, creates/deletes a test VLAN, sends all board opcodes,
 and logs the responses:
 
 ```sh
-rbctl-dsl selftest --config-iface lan0.500
+rbctl-dsl selftest --config-iface remote.500
 ```
 
 ### Sniff
@@ -93,14 +93,14 @@ hex+ascii dump of every `0x88B5` / `0x88B6` frame, tagged `IN`/`OUT` by
 direction. Run until interrupted with Ctrl+C:
 
 ```sh
-rbctl-dsl sniff --config-iface lan0.500
+rbctl-dsl sniff --config-iface remote.500
 ```
 
 Optionally write captured frames to a pcap file (`LINKTYPE_ETHERNET`,
 readable directly by Wireshark / tcpdump):
 
 ```sh
-rbctl-dsl sniff -i lan0.500 --dump /tmp/rbctl.pcap
+rbctl-dsl sniff -i remote.500 --dump /tmp/rbctl.pcap
 ```
 
 ## Workspace layout

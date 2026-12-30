@@ -22,7 +22,11 @@ start_service() {
 	local config_iface parent vid nosignal_watchdog
 
 	config_load network
-	config_get config_iface dsl config_iface "lan0.500"
+	config_get config_iface dsl config_iface
+	if [ -z "$config_iface" ]; then
+		logger -t dsl_control "network.dsl.config_iface not set"
+		return 1
+	fi
 	config_get_bool nosignal_watchdog dsl nosignal_watchdog 0
 
 	# Ensure the management VLAN exists and is up.  netifd should have
@@ -33,8 +37,8 @@ start_service() {
 	   ! ip link show "$config_iface" >/dev/null 2>&1; then
 		ip link add link "$parent" name "$config_iface" type vlan id "$vid" 2>/dev/null
 	fi
-	# Bring up the parent first — without carrier on lan0, all 0x88B5
-	# frames on lan0.500 are dropped by the kernel.
+	# Bring up the parent first — without carrier on it, all 0x88B5
+	# frames on the VLAN are dropped by the kernel.
 	ip link set "$parent" up 2>/dev/null
 	ip link set "$config_iface" up 2>/dev/null
 

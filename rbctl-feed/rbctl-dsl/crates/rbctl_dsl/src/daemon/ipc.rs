@@ -387,7 +387,7 @@ mod tests {
             up_snr: Some(120),
             fw_status: FwStatus::UpgradingProgress { stage: 2, pct: 45 },
             board_reachable: true,
-            mgmt_iface: "lan0.500".into(),
+            mgmt_iface: "remote.500".into(),
             mgmt_carrier: true,
             monitor: false,
         };

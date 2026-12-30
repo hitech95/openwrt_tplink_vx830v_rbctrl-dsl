@@ -4,7 +4,7 @@
 Full harness documentation: docs/e2e.md
 
 Two instances are spawned, one per end of the veth, because a raw socket
-bound to `lan0.1.500` only observes the board's responses plus the daemon's
+bound to `remote.1.500` only observes the board's responses plus the daemon's
 own outgoing echoes; the daemon's requests are cleanly visible from the
 board side (`eth0.1.500`) as incoming frames.
 """

@@ -12,8 +12,6 @@ PKG_RELEASE:=2
 PKG_LICENSE:=GPL-2.0-only MIT
 PKG_MAINTAINER:=rbctl-dsl contributors
 
-# Trigger the Rust host toolchain bootstrap (rustc + cargo) on first build.
-PKG_BUILD_DEPENDS:=rust/host
 PKG_BUILD_PARALLEL:=1
 
 # Virtual workspace at the feed root; the binary crate is a subdirectory.

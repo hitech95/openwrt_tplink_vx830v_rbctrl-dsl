@@ -17,7 +17,11 @@ if [ -x /usr/sbin/rbctl-dsl ]; then
 
 	board_config_update
 
-	ucidef_add_rbctl_dsl "lan0.500"
+	case "$(board_name)" in
+	tplink,vx830v)
+		ucidef_add_rbctl_dsl "remote" 500
+		;;
+	esac
 
 	board_config_flush
 fi

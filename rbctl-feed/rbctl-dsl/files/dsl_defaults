@@ -21,21 +21,20 @@
 . /lib/functions.sh
 . /lib/functions/uci-defaults.sh
 
-# Management interface from board.json (written by our board.d hook),
-# with a fallback matching the daemon default.
-CFG_IFACE="$(jsonfilter -s "$(cat /etc/board.json 2>/dev/null)" \
-	-e 1 '@.dsl.rbctl.config_iface' 2>/dev/null)"
-[ -n "$CFG_IFACE" ] || CFG_IFACE="lan0.500"
-
-parent="${CFG_IFACE%.*}"
-vid="${CFG_IFACE##*.}"
+# Management interface from board.json (written by our board.d hook).
+# Boards without rbctl data are left for the operator to configure.
+json="$(cat /etc/board.json 2>/dev/null)"
+parent="$(jsonfilter -s "$json" -e '@.rbctl.device' 2>/dev/null)"
+vid="$(jsonfilter -s "$json" -e '@.rbctl.vid' 2>/dev/null)"
+[ -n "$parent" ] || exit 0
+CFG_IFACE="$parent${vid:+.$vid}"
 
 # ── Management VLAN device (netifd-managed) ────────────────────────
 # The remote board is reached on this fixed management VLAN. Declare it
 # as a UCI device so netifd creates and brings it up at boot, before
 # dsl_control (START=97) needs it. Without carrier on the parent, all
 # 0x88B5 frames on the VLAN are silently dropped by the kernel.
-if ! uci -q show network | grep -q "${CFG_IFACE}"; then
+if [ -n "$vid" ] && ! uci -q show network | grep -q "${CFG_IFACE}"; then
 	uci -q batch <<-EOF
 		set network.dsl_mgmt='device'
 		set network.dsl_mgmt.name='$CFG_IFACE'

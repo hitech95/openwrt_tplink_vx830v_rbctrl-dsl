@@ -4,8 +4,25 @@
 # rbctl-specific board.json vocabulary lives in this package instead of
 # polluting base-files for devices without a remote xDSL board.
 
+# Declare the board link: the switch port toward the remote board and,
+# optionally, the management VLAN on it. Both rbctl-dsl and rbctl-voip
+# read rbctl.device/rbctl.vid, so the daemons need no board names.
+ucidef_add_rbctl_link() {
+	local device="$1"
+	local vid="$2"
+
+	json_select_object rbctl
+		json_add_string device "$device"
+		[ -n "$vid" ] && json_add_int vid "$vid"
+	json_select ..
+}
+
 ucidef_add_rbctl_dsl() {
-	local iface="${1:-lan0.500}"
+	local device="$1"
+	local vid="$2"
+	local iface="$device${vid:+.$vid}"
+
+	ucidef_add_rbctl_link "$device" "$vid"
 
 	# Generic modem declaration: consumed natively by config_generate
 	# (→ network.dsl with annex/tone/xfer_mode) and by luci-base

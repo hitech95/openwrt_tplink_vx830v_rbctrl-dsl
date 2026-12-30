@@ -8,7 +8,7 @@
 // A data link occupies one of 8 board slots, indexed 0–7. The slot IS the
 // link identity: transport VLAN = 2000 + slot, so `vlan_id` 2000–2007 in
 // the messages below is just the slot spelled out. The agent derives the
-// host-side interface name from it (lan0.<vlan>). Slots are stable across
+// host-side interface name from it (remote.<vlan>). Slots are stable across
 // reboots/retrains — re-pointing a netifd interface at another link means
 // re-creating it on a different slot.
 //

@@ -51,8 +51,8 @@ enum Command {
 /// Arguments shared by selftest and sniff modes.
 #[derive(clap::Args)]
 struct CommonArgs {
-    /// Management VLAN interface
-    #[arg(short = 'i', long, default_value = "lan0.500")]
+    /// Management interface toward the board (e.g. a VLAN device)
+    #[arg(short = 'i', long)]
     config_iface: String,
 }
 
@@ -71,9 +71,8 @@ struct SniffArgs {
 /// Arguments for daemon mode.
 #[derive(clap::Args)]
 struct DaemonArgs {
-    /// Management VLAN interface the board socket binds to
-    /// [default: lan0.500]
-    #[arg(short = 'i', long, default_value = "lan0.500")]
+    /// Management interface the board socket binds to (e.g. a VLAN device)
+    #[arg(short = 'i', long)]
     config_iface: String,
 
     /// Path to a shell script executed on line-state changes (hotplug
@@ -150,7 +149,7 @@ struct DaemonArgs {
     #[arg(long)]
     sra: Option<bool>,
 
-    /// Override transport VLAN: full id 2000-2007 (e.g. 2000 or lan0.2000)
+    /// Override transport VLAN: full id 2000-2007 (e.g. 2000 or <port>.2000)
     /// or the base index 0-7 (board data VLAN = 2000 + base)
     #[arg(short = 't', long, value_parser = parse_transport_vlan)]
     transport_vlan: Option<u8>,
@@ -168,19 +167,19 @@ struct DaemonArgs {
 }
 
 /// Accept the transport VLAN as a full id (2000–2007), optionally with an
-/// interface prefix (`lan0.2000`), or as the raw base index (0–7).
+/// interface prefix (`<port>.2000`), or as the raw base index (0–7).
 /// Returns the base index.
 fn parse_transport_vlan(s: &str) -> Result<u8, String> {
     const BASE: u32 = 2000;
-    let raw = s.strip_prefix("lan0.").unwrap_or(s);
+    let raw = s.rsplit_once('.').map_or(s, |(_, vid)| vid);
     let n: u32 = raw.parse().map_err(|_| {
-        format!("invalid value '{s}': expected 2000-2007, lan0.2000-lan0.2007 or 0-7")
+        format!("invalid value '{s}': expected 2000-2007, <port>.2000-<port>.2007 or 0-7")
     })?;
     match n {
         0..=7 => Ok(n as u8),
         2000..=2007 => Ok((n - BASE) as u8),
         _ => Err(format!(
-            "invalid value '{s}': expected 2000-2007, lan0.2000-lan0.2007 or 0-7"
+            "invalid value '{s}': expected 2000-2007, <port>.2000-<port>.2007 or 0-7"
         )),
     }
 }

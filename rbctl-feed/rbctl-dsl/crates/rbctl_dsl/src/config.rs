@@ -188,7 +188,7 @@ pub struct DslConfig {
 /// `index` is the stable data-link identity: transport VLAN =
 /// `2000 + index` (board PVC slot). It is EXPLICIT in config so that
 /// UCI section order changes can never re-point netifd interfaces
-/// (pppoe/ipoe hook `lan0.<transport>` by name) at the wrong link.
+/// (pppoe/ipoe hook `remote.<transport>` by name) at the wrong link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataLink {
     /// UCI section name (e.g. `internet`) — for diagnostics.

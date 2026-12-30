@@ -101,7 +101,7 @@ pub struct RxPacket<'a> {
 }
 
 impl RawSocket {
-    /// Create and configure a raw socket on `iface` (e.g. `"lan0.500"`),
+    /// Create and configure a raw socket on `iface` (e.g. `"remote.500"`),
     /// filtered to a single `ethertype` by a classic-BPF kernel filter.
     ///
     /// Performs: `socket()` → `SO_BROADCAST` → read MAC → `SO_ATTACH_FILTER`
