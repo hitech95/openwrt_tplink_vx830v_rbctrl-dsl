@@ -20,7 +20,8 @@ function choice(s,k,d,opts) {
 function series(v) { return type(v)=='array' ? v : [v]; }
 let b = sections?.board;
 if (!b || b['.type'] != 'board') bad('board');
-let dev=text(b,'device','lan0',/^[a-zA-Z0-9_-]+$/), vid=num(b,'vid',500,1,4094);
+if (b.device == null) bad('board.device');
+let dev=text(b,'device',null,/^[a-zA-Z0-9_-]+$/), vid=b.vid==null ? null : num(b,'vid',0,1,4094);
 // Host command indices, NOT the SLIC hardware profile IDs. Index 18 has
 // no verified country name (see docs/voip/peer.md); do not guess one.
 let profiles={ AU:0, BE:1, BR:2, CA:3, CN:4, CO:5, ETSI:6, FR:7,
@@ -28,7 +29,7 @@ let profiles={ AU:0, BE:1, BR:2, CA:3, CN:4, CO:5, ETSI:6, FR:7,
 	RU:17, ES:19, TW:20 };
 let name=uc(text(b,'locale','IT',/^[a-zA-Z]+$/));
 if (!(name in profiles)) bad('board.locale (use a supported country code or ETSI)');
-let iface=`${dev}.${vid}`, locale=profiles[name];
+let iface=vid==null ? dev : `${dev}.${vid}`, locale=profiles[name];
 if (length(iface)>15) bad('device');
 let clk=choice(b,'playout_clock','auto',['auto','board','timer']);
 // RX path (far end -> board): baresip 4.9 jitter buffer plus audio buffer, both
@@ -147,5 +148,5 @@ for (let id,s in sections) {
 	}
 }
 return {board:base+`# vlan=${vlan} firewall_zone=${zone}\n`, config:base+policy,
-	device:iface, manage_vlan:`${vlan}`, zone, accounts:length(accounts)?join('\n',accounts)+'\n':''};
+	device:iface, manage_vlan:`${vid==null ? 0 : vlan}`, zone, accounts:length(accounts)?join('\n',accounts)+'\n':''};
 }

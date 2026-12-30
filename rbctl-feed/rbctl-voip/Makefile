@@ -14,7 +14,6 @@ PKG_LICENSE:=GPL-2.0-or-later MIT
 PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=rbctl-voip contributors
 
-PKG_BUILD_DEPENDS:=rust/host
 PKG_CONFIG_DEPENDS:=CONFIG_PACKAGE_baresip-mod-rbctl-voip CONFIG_PACKAGE_rbctl-voip-service-lite
 PKG_BUILD_PARALLEL:=1
 

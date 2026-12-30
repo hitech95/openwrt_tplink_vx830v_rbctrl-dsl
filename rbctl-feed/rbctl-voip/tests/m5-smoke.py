@@ -57,7 +57,7 @@ def run(staging, prefix, module):
                 pkg/'files/render.uc',d/'out',d/'uci'],check=True)
             cfg = d/'out/config'
             cfg.write_text(cfg.read_text().replace('/usr/lib/baresip/modules',str(d/'mods'))
-                .replace('lan0.500','fixture')+f'net_interface 127.0.0.1\nsip_listen 127.0.0.1:0\nrbctl_voip_ubus_socket {bus}\n')
+                .replace('remote.500','fixture')+f'net_interface 127.0.0.1\nsip_listen 127.0.0.1:0\nrbctl_voip_ubus_socket {bus}\n')
         render('test1')
         for p in (prefix/'lib/baresip/modules').glob('*.so'):
             (d/'mods'/p.name).symlink_to(p)

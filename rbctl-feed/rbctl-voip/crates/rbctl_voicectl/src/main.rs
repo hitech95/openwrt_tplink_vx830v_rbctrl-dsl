@@ -34,9 +34,10 @@ use std::sync::atomic::Ordering;
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
-    /// VLAN device toward the voice board.
-    #[arg(long, global = true, default_value = "lan0.500")]
-    device: String,
+    /// Device toward the voice board (e.g. a VLAN device such as `<port>.500`).
+    /// Defaults to the device of the running voip service.
+    #[arg(long, global = true)]
+    device: Option<String>,
     /// SLIC/DSP locale index 0..=20 (e.g. 10 = Italy profile).
     #[arg(long, global = true, value_parser = clap::value_parser!(u32).range(0..=20))]
     locale: Option<u32>,
@@ -852,14 +853,23 @@ fn main() -> ExitCode {
     };
     // Ring only reprograms the profile when --locale is given explicitly.
     let locale = cli.locale;
-    let rc = port::open(&cli.device)
+    let Some(device) = cli.device.clone().or_else(|| {
+        std::fs::read_to_string("/var/run/voip/current/device")
+            .ok()
+            .map(|d| d.trim().to_owned())
+            .filter(|d| !d.is_empty())
+    }) else {
+        eprintln!("no --device given and no running voip service to take it from");
+        return ExitCode::FAILURE;
+    };
+    let rc = port::open(&device)
         .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))
         .and_then(Session::new)
         .and_then(|mut s| run(&mut s, locale, cli.timeout_ms, after));
     match rc {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{}: {}", cli.device, std::io::Error::from_raw_os_error(e));
+            eprintln!("{}: {}", device, std::io::Error::from_raw_os_error(e));
             ExitCode::FAILURE
         }
     }

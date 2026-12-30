@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import * as uci from 'uci';
+import * as fs from 'fs';
 let cur=uci.cursor(ARGV[0] || '/etc/config'), all=cur.get_all('voip'), changed=false;
 // Existing account policy wins; otherwise the lowest numbered port wins.
 for (let port in ['0','1']) for (let id,l in all) {
@@ -26,5 +27,16 @@ if (board?.['.type']=='board' && board.clock_migrated==null) {
 	}
 	if (!cur.set('voip','board','clock_migrated','1')) die('voip: migration set failed\n');
 	changed=true;
+}
+// Take the board link from board.json when the config has no device yet.
+if (board?.['.type']=='board' && board.device==null) {
+	let f=fs.open('/etc/board.json'), bj=f ? json(f.read('all')) : null;
+	f?.close();
+	let link=bj?.rbctl;
+	if (type(link?.device)=='string') {
+		if (!cur.set('voip','board','device',link.device)) die('voip: migration set failed\n');
+		if (link.vid!=null && !cur.set('voip','board','vid',`${link.vid}`)) die('voip: migration set failed\n');
+		changed=true;
+	}
 }
 if (changed && !cur.commit('voip')) die('voip: migration commit failed\n');

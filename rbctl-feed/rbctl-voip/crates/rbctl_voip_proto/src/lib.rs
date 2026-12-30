@@ -2,7 +2,7 @@
 //! Protocol core for the VX830v voice board link.
 //!
 //! The master (this code) and the stock Econet voice board talk raw Ethernet
-//! on the management VLAN (`lan0.500` on the master, `eth0.1.500` on the
+//! on the management VLAN (`remote.500` on the master, `eth0.1.500` on the
 //! board) using three EtherTypes:
 //!
 //! | EtherType | Initiator | Purpose | Module |

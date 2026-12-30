@@ -18,10 +18,14 @@ static void load_accounts(void *arg)
 
 static int module_init(void)
 {
-	char device[16] = "lan0.500";
+	char device[16] = "";
 	uint32_t locale = 10; /* Italy, as verified with the VX830v handsets */
 	int err = conf_get_str(conf_cur(), "rbctl_voip_device", device, sizeof(device));
-	if (err && err != ENOENT)
+	if (err == ENOENT) {
+		warning("rbctl_voip: rbctl_voip_device not set\n");
+		return EINVAL;
+	}
+	if (err)
 		return err;
 	err = conf_get_u32(conf_cur(), "rbctl_voip_locale", &locale);
 	if (err && err != ENOENT)

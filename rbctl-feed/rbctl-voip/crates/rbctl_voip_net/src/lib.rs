@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Linux transport for the voice link: three non-blocking `AF_PACKET`
-//! sockets on the VLAN device (`lan0.500`), one per EtherType
+//! sockets on the VLAN device (`remote.500`), one per EtherType
 //! (`0xDD01`, `0xDD02`, `0xDD03`), built on the shared `af_packet` crate.
 //!
 //! Each socket is bound to its EtherType with a kernel BPF filter, so the
@@ -35,7 +35,7 @@ pub struct BoardSocket {
 }
 
 impl BoardSocket {
-    /// Open and bind all three sockets on `device` (e.g. `"lan0.500"`),
+    /// Open and bind all three sockets on `device` (e.g. `"remote.500"`),
     /// non-blocking. Requires `CAP_NET_RAW`. Does not create the VLAN.
     pub fn open(device: &str) -> io::Result<Self> {
         let open = |et| -> io::Result<RawSocket> {

@@ -10,7 +10,7 @@ SLIC/DSP settings and waits for a fresh start completion; on a running DSP it
 reclaims the four slots before applying settings and skips DSP start. Both paths
 wait for the SLIC result and all four channel defaults before `board ready`. Module
 unload or attach failure cancels the timer and unregisters fds before closing.
-The default transport uses `lan0.500`; override with `rbctl_voip_device`.
+The transport device has no default; set `rbctl_voip_device` (e.g. `remote.500` on the VX830v).
 `rbctl_voip_locale` selects the SLIC/DSP locale (0–20; default 10, Italy).
 
 ## Build on Linux
@@ -86,7 +86,7 @@ numeric synthetic caller ID. Enable PCMA (`alaw` on Asterisk) and 20 ms frames.
 In the test account's `accounts` entry set `audio_codecs=PCMA/8000/1`.
 
 ```text
-rbctl_voip_device lan0.500
+rbctl_voip_device remote.500
 rbctl_voip_line 1
 rbctl_voip_locale 10
 audio_source rbctl_voip,phone
